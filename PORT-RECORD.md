@@ -67,8 +67,9 @@ optional MTP draft head.
 ## Build
 
 `build-m5n-gfx906.sh`: TheRock ROCm 10.0 (`core-10.0`),
-`hipcc -x hip --offload-arch=gfx906 -O3 -fno-fast-math -ffp-contract=fast -w -DNDEBUG
--DM5N_ARCH=60`, shim + `m5n_extra.h` force-included, links `-lhipblas -lamdhip64`.
+`hipcc -x hip --offload-arch=gfx906 -std=c++17 -O3 -fno-fast-math -ffp-contract=fast -w
+-DNDEBUG -DM5N_ARCH=60`, shim + `m5n_extra.h` force-included, links
+`-lhipblas -lamdhip64 -lpthread -ldl`.
 Runtime needs `ROCBLAS_TENSILE_LIBPATH` pointed at the core's rocblas library (chunk path).
 
 ## Tuning findings (gfx906 inverts several P100-era defaults)
