@@ -136,6 +136,12 @@ unsloth UD-Q4_K_XL file (MXFP4 experts + Q8_0 dense) identically to the ggml-org
 The expert path hardcodes the MXFP4 17-byte block layout (both files: 56/56 MXFP4 experts); dense
 loads via Q8_0+F32 in both. Of six unsloth quants, only UD-Q4_K_XL / UD-Q8_K_XL match the layout.
 
+**Remaining-knob sweep — null; KOFF2 is optimal.** The other v3 defaults were gfx906-swept
+(`M5N_XSEP=0 / HEXP_OWN=0 / COLD=0 / UPSH=1 / DNSH=1`, baseline = KOFF2, drift-bracketed
+113.8 / 114.0 tok/s): every one landed inside the ~0.25 % noise band, token-identical — there is no
+second win hiding in the knobs. **`M5N_W1=1` hangs** on gfx906 (a device-side spin at ctx 2048, the
+same signature as ATW) — keep it at its `0` default.
+
 ## Correctness gate
 
 Greedy output **byte-identical** to a llama.cpp CPU reference (commit `525dba5`,
