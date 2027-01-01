@@ -17,6 +17,15 @@ a **loss** on gfx906 and stays off.
 Details: [`BENCHMARKS.md`](BENCHMARKS.md); port story, shim deltas and tuning:
 [`PORT-RECORD.md`](PORT-RECORD.md).
 
+**v3-KOFF2 update (2027-01-01):** a rebase onto upstream HEAD `4a598d5` + PR #138, shipping with
+the new P100-tuned kernels *and* the new batched attention disabled (**KOFF2**: kernels
+`M5N_GDPS/GWR/SJ/RT4/AMT/MVP/LC=0` + `M5N_ATW/ATS=0`), decodes **+4.5 %** over v2 (**~113 tok/s**)
+— byte-identical output — and fixes a 32k-context hang (a device-side spin in the new ATW kernels;
+`M5N_ATW=0` falls back to the proven attention path, defusing the whole `ctx ≥ 8192` class). The
+engine also runs the unsloth **UD-Q4_K_XL** file identically to the ggml-org MXFP4 file (**no
+change** on this engine — decode −0.2 %, read +0.5–1.0 %). Details:
+[`BENCHMARKS.md`](BENCHMARKS.md), [`PORT-RECORD.md`](PORT-RECORD.md).
+
 ## What engine-m5n is
 
 NemoChonk-Nano-95B-A7B-Preview (95B total / 7B active MoE, MXFP4 experts, 1M trained context)
@@ -37,12 +46,14 @@ PLX PEX 8747 Gen3 x16 uplink — **no P2P**, so the engine exchanges through map
 ## Quick start
 
 ```sh
-bash build-m5n-gfx906.sh                      # TheRock ROCm 10.0, -x hip --offload-arch=gfx906
+bash build-m5n-gfx906.sh                      # TheRock ROCm 10.0, -x hip --offload-arch=gfx906 (v3 → build-gfx906-v3/)
 export ROCBLAS_TENSILE_LIBPATH=<rocm-core>/lib/rocblas/library
 export HIP_VISIBLE_DEVICES=<mi50-16>,<vii>
-# tuned config (the shipped defaults):
-export M5N_GRAPHS=0 M5N_LDPAR=0 M5N_ROUTER2=0 M5N_MTP=0 M5N_HG3=0 M5N_CHUNK=8192 M5N_PF_HALF=1
-./build-gfx906/m5n-gfx906 --model NemoChonk-Nano-95B-A7B-Preview-MXFP4.gguf \
+# tuned config (the shipped v3-KOFF2 defaults):
+export M5N_GRAPHS=0 M5N_LDPAR=0 M5N_ROUTER2=0 M5N_MTP=0 M5N_HG3=0 M5N_CHUNK=8192 M5N_PF_HALF=1 \
+       M5N_LOOKUP=0 M5N_MVS=5 M5N_JOIN=0 \
+       M5N_GDPS=0 M5N_GWR=0 M5N_SJ=0 M5N_RT4=0 M5N_AMT=0 M5N_MVP=0 M5N_LC=0 M5N_ATW=0 M5N_ATS=0
+./build-gfx906-v3/m5n-gfx906 --model NemoChonk-Nano-95B-A7B-Preview-UD-Q4_K_XL-00001-of-00002.gguf \
     --tokens prompt.bin --gen 512 --ctx 4096          # prompt.bin = raw int32-LE ids
 # or the OpenAI-compatible server:
 bash serve/run_server.sh --model …gguf --alias nemo --host 127.0.0.1 --port <free> -c 256k

@@ -9,6 +9,14 @@
 #include <cstring>
 #include <mutex>
 
+// gfx906 port: the device TUs are compiled by hipcc, which defines __HIPCC__ but not nvcc's __CUDACC__. The portable
+// headers (m5n_noise.hpp) guard their __device__ helpers on __CUDACC__, so define it here -- AFTER the hip includes,
+// so those headers parse unspoiled. Host objects (q4e_serve.cpp, m5n_cpu.cpp) never force-include this shim, so they
+// keep __CUDACC__ undefined and get the plain-inline paths. Only m5n_noise.hpp reads this macro in the whole tree.
+#ifndef __CUDACC__
+#define __CUDACC__
+#endif
+
 #ifndef FNX_GFX906
 #define FNX_GFX906 1
 #endif
@@ -152,6 +160,7 @@ inline hipError_t fnx_memcpy_peer_async(void* dst, int dd, const void* src, int 
 #define cudaEventCreateWithFlags hipEventCreateWithFlags
 #define cudaEventDisableTiming hipEventDisableTiming
 #define cudaEventRecord hipEventRecord
+#define cudaEventQuery hipEventQuery
 #define cudaEventSynchronize hipEventSynchronize
 #define cudaEventElapsedTime hipEventElapsedTime
 #define cudaEventDestroy hipEventDestroy
@@ -200,6 +209,7 @@ template <class F> static inline hipError_t cudaOccupancyMaxActiveBlocksPerMulti
 // ---- extras the q4e engine uses (engine-q4e/, 2-card build: peer calls compile, are gated at runtime by hardware/NCARD surgery in Task E)
 #define cudaHostAllocDefault hipHostMallocDefault
 #define cudaHostRegister hipHostRegister
+#define cudaHostUnregister hipHostUnregister
 #define cudaHostRegisterMapped hipHostRegisterMapped
 #define cudaHostRegisterPortable hipHostRegisterPortable
 #define cudaMemcpyPeerAsync fnx_memcpy_peer_async

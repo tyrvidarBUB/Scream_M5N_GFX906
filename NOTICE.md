@@ -2,7 +2,8 @@
 
 | Part | Origin | License |
 |---|---|---|
-| Engine sources (`src/m5n.cu`, `src/gguf_min.*`, `src/q4e_serve.*`) | [`Megla123/Scream-P100`](https://github.com/Megla123/Scream-P100) @ `dcf333f`, `engine-m5n` — "written from scratch for two Tesla P100 16 GB (sm_60). Not a Strata fork; the model's math follows llama.cpp's" | MIT, [third_party notices](NOTICE.md) |
+| Engine sources (`src/m5n.cu`, `src/gguf_min.*`, `src/q4e_serve.*`) | [`Megla123/Scream-P100`](https://github.com/Megla123/Scream-P100) — gfx906 ported at `dcf333f` (v2), rebased to HEAD `4a598d5` (v3-KOFF2) — "written from scratch for two Tesla P100 16 GB (sm_60). Not a Strata fork; the model's math follows llama.cpp's" | MIT, [third_party notices](NOTICE.md) |
+| CPU-expert path (`src/m5n_cpu.*`, `src/m5n_cpuk.cuh`) | upstream Scream-P100 **PR #138** (`m5n-cpu-avx2`: AVX2 `M5N_CPU` expert path, no-P2P latent inbox) — present but **off** by default (`M5N_CPU=0`) | MIT |
 | `src/gfx906/` HIP shim | [`Code-of-the-Geeks/scream-mi50`](https://github.com/Code-of-the-Geeks/scream-mi50), gfx906 branch @ `f445e62` (2026-12-17) — predates engine-m5n upstream, so the gfx906 port of engine-m5n is ours; the shim underneath it is theirs | MIT |
 | Five shim additions (`cublas_v2.h` hgemm bridge, `gfx906_compat.h` peer/event/error mappings), platform fixes, tuning, `tools/`, this repo's docs | us (this repo) | MIT |
 | `serve/m5n_server.py`, `serve/run_server.sh` | upstream `Megla123/Scream-P100` `serve/` scan (OpenAI-compatible server), unmodified except scrubbing | MIT |

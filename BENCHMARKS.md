@@ -40,6 +40,47 @@ no throttle). Package power sensors report N/A on both cards, so temps only. The
 mean (1661) beats the hot exploration pass (1612.7): back-to-back runs cost ~3 % at the longest
 prompt. Decode spread across three runs: ±0.06 %.
 
+## v3-KOFF2 update — +4.5 % decode, 32k-context hang fixed (2027-01-01)
+
+The engine was rebased onto upstream Scream-P100 HEAD `4a598d5` + PR #138 (AVX2 CPU-expert path).
+The rebase's new P100-tuned kernels (RT4/AMT/GDPS/GWR/SJ/MVP/LC, on by default) are a severe gfx906
+regression (decode 40.9 vs 108.7 tok/s) **and** the new batched attention (ATW/ATS) hangs at
+context ≥ 8192. With those kernels off — **"KOFF2"**: `M5N_GDPS/GWR/SJ/RT4/AMT/MVP/LC/ATW/ATS=0` —
+v3 keeps the rebase's wins and is **byte-identical to v2** (gate-64 + 32k-read + 512-token bench
+parity). Measured on the UD-Q4_K_XL file (see the quant-parity note below), 2 alternating runs:
+
+| metric (decode 512 @1k prompt) | v2 | v3-KOFF2 | Δ |
+|---|---:|---:|---:|
+| decode tok/s | 108.6 / 108.4 | 113.6 / 113.4 | **+4.5 %** |
+| 32k read @32 gen | completes | completes (38 s, 101 tok/s) | hang fixed |
+| expert hit rate | 99.4 % | 99.4 % | — |
+
+The 32k hang was a **device-side spin** in the new ATW attention kernels (both cards pinned at 100 %
+GPU use, host blocked in `kfd_wait_on_events`); `M5N_ATW=0` falls back to the proven pre-rebase
+attention path, defusing the whole context ≥ 8192 hang class. Methodology + scripts:
+[PORT-RECORD.md](PORT-RECORD.md), `tools/diag-v3-32k-hang.sh`.
+
+## Quantization parity — MXFP4 vs UD-Q4_K_XL: no change on this engine
+
+Production serves the unsloth **UD-Q4_K_XL** file (2 shards: MXFP4 experts + Q8_0 dense). A/B against
+the ggml-org **MXFP4** file on the same engine + config (v2, tuned, `M5N_MTP=0`; fixed 1k/4k/32k
+prompts; old first, new second; cards idle/cool) — **the results are the same; the quant swap changes
+nothing on this engine**:
+
+| probe | MXFP4 | UD-Q4_K_XL | Δ |
+|---|---:|---:|---:|
+| decode 512 tok @1k prompt | 109.75 tok/s | 109.51 tok/s | −0.2 % |
+| read 4k @32 gen | 1051.6 tok/s | 1061.6 tok/s | +1.0 % |
+| read 32k @32 gen | 1626.5 tok/s | 1634.9 tok/s | +0.5 % |
+| expert hit rate (decode) | 99.4 % | 99.4 % | — |
+
+Why: engine-m5n's expert path hardcodes the MXFP4 17-byte block layout (no quant dispatch), and both
+files carry 56/56 MXFP4 experts; dense weights load through the Q8_0+F32 path in both. Of the six
+unsloth quants tested, only **UD-Q4_K_XL** and **UD-Q8_K_XL** match the required layout (all 1,048
+tensor names/shapes/metadata identical to the MXFP4 file); UD-Q3_K_XL / UD-IQ3_XXS / UD-Q2_K_XL /
+UD-IQ2_XXS fail (mixed non-MXFP4 experts and/or Q4_K/Q5_K/Q6_K dense). So the v3-KOFF2 numbers above
+(UD-Q4_K_XL) are directly comparable to the MXFP4-era headline.
+
 ## Exploration pass — read curve (tuned config)
 
 | prompt ids | read tok/s | expert residency |

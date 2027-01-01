@@ -92,6 +92,50 @@ Measured 2026-12-25, MI50 16 GB + Radeon VII, 512-token decode / 4.6k and 32k re
 Shipped config: `M5N_GRAPHS=0 M5N_LDPAR=0 M5N_ROUTER2=0 M5N_MTP=0 M5N_HG3=0 M5N_CHUNK=8192`
 (+ `M5N_PF_HALF=1`).
 
+## v3 rebase → KOFF2 (2026-12-31 → 2027-01-01)
+
+**Rebase.** `src/` rebased from upstream `5d92a63` (the v2 base) to Scream-P100 HEAD `4a598d5`
+(67 commits ahead) + open PR #138 (`m5n-cpu-avx2`: AVX2 `M5N_CPU` expert path, no-P2P latent inbox,
+`k_gwr` gating). The gfx906 shim needed 5 portability fixes — notably a `__CUDACC__` shim defined
+*after* the hip includes (the device TU takes minutes; host objects keep plain `inline`). Clean
+build, 0 errors. Output `build-gfx906-v3/`; the v2 build is kept for rollback.
+
+**The rebase's new kernels regress gfx906 — twice over.** With upstream's defaults (new P100-tuned
+kernels on), v3 decoded **40.9 vs v2's 108.7 tok/s (−2.66×)** and **deadlocked on the 32k read**.
+Two probes split this into two independent bugs:
+
+1. **The regression was the kernels, not the rebase.** v3 with all new kernels off
+   (`M5N_GDPS/GWR/SJ/RT4/AMT/MVP/LC=0`, "KOFF") decoded **+4.2 %** over v2 (113.9 vs 109.3 tok/s),
+   byte-identical. The 67-commit rebase is a win once the P100 kernels are disabled. (`M5N_LOOKUP=0`
+   vs `3` was a no-op; the PR #138 `M5N_CPU=5` arm never activated — it needs `M5N_DNCOL=1` — so the
+   CPU-expert path is untested here and stays off.)
+
+2. **The 32k hang was a second, deeper bug: the new batched attention (ATW).** v3-KOFF still hung on
+   the 32k read (prefill completed at 1632 tok/s, first token out, then wedged). Code analysis + an
+   instrumented reproduce pinned it: the hang is in v3's **new batched attention**, the only path
+   gated on `ctx ≥ 4·ITOP (8192)` — which is why every gate/bench ≤8k passed and 32k wedged. At 32k,
+   `n1 ≈ 32k > 16384` → `topk_lists` takes its new `k_samp_T` sampling chain, and `attn_win` runs the
+   `k_atw_v` volatile-counter spin-wait kernels. **Mechanism capture mid-hang:** GPU[1] 100 % +
+   GPU[2] 100 % (both cards pinned), host 299 % CPU, threads in `kfd_wait_on_events` — a
+   **device-side kernel spin** (distinct from the kernels-ON host-side deadlock: host 202 % / GPU
+   *idle*). **Fix `M5N_ATW=0`** → `atw_on()`/`atw_ok()` false → the code uses `topk_list` (the old
+   non-`_T` sampling) + `k_attn_scl` — the complete proven v2 attention path. This defuses the whole
+   `ctx ≥ 8192` hang class (the server serves 256k).
+
+**v3-KOFF2 = KOFF + `M5N_ATW=0 M5N_ATS=0` — verified, all gates PASS** (`tools/diag-v3-32k-hang.sh`):
+32k completes (38 s, 101 tok/s), 32k output byte-identical to v2, decode **+4.5 %** (113.6/113.4 vs
+108.6/108.4), gate-64 byte-identical. The win fully survives ATW=0 (it's the rebase's, not ATW's).
+
+**Shipped config (KOFF2):** the v2 tuned pins (`M5N_GRAPHS=0 M5N_LDPAR=0 M5N_ROUTER2=0 M5N_MTP=0
+M5N_HG3=0 M5N_CHUNK=8192 M5N_LOOKUP=0 M5N_MVS=5 M5N_JOIN=0 M5N_PF_HALF=1`) **plus**
+`M5N_GDPS=0 M5N_GWR=0 M5N_SJ=0 M5N_RT4=0 M5N_AMT=0 M5N_MVP=0 M5N_LC=0 M5N_ATW=0 M5N_ATS=0`.
+
+**Quantization parity — MXFP4 vs UD-Q4_K_XL: no change on this engine.** The same engine runs the
+unsloth UD-Q4_K_XL file (MXFP4 experts + Q8_0 dense) identically to the ggml-org MXFP4 file — decode
+−0.2 %, read +0.5–1.0 %, expert hit rate identical (A/B table in [BENCHMARKS.md](BENCHMARKS.md)).
+The expert path hardcodes the MXFP4 17-byte block layout (both files: 56/56 MXFP4 experts); dense
+loads via Q8_0+F32 in both. Of six unsloth quants, only UD-Q4_K_XL / UD-Q8_K_XL match the layout.
+
 ## Correctness gate
 
 Greedy output **byte-identical** to a llama.cpp CPU reference (commit `525dba5`,
